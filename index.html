@@ -1,0 +1,484 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variable Calculator</title>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #f3f5f8;
+    padding: 25px;
+    color: #222;
+}
+
+.container {
+    max-width: 800px;
+    margin: auto;
+}
+
+h1 {
+    text-align: center;
+    color: #263b55;
+}
+
+.box {
+    background: white;
+    padding: 20px;
+    margin: 18px 0;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px #0001;
+}
+
+label {
+    display: block;
+    font-weight: bold;
+    font-size: 17px;
+    margin-bottom: 12px;
+}
+
+textarea {
+    width: 100%;
+    box-sizing: border-box;
+    height: 65px;
+    padding: 12px;
+    font-family: monospace;
+    font-size: 16px;
+    border: 1px solid #bbb;
+    border-radius: 6px;
+    resize: vertical;
+}
+
+.hint {
+    font-size: 13px;
+    color: #666;
+    margin-top: 8px;
+}
+
+.result-box {
+    background: #eef8f0;
+}
+
+#result {
+    font-size: 28px;
+    font-weight: bold;
+    color: #176b3a;
+    overflow-wrap: anywhere;
+}
+
+#error {
+    color: #c62828;
+    margin-top: 10px;
+}
+
+button {
+    background: #2563a6;
+    color: white;
+    padding: 11px 22px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 15px;
+}
+
+button:hover {
+    background: #174b82;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>Variable Calculator</h1>
+
+<!-- FIELD 1 -->
+
+<div class="box">
+
+<label>1. Define Variables</label>
+
+<textarea id="definitions">a, b, c</textarea>
+
+<div class="hint">
+Enter variable names separated by commas.
+Example: a, b, c
+</div>
+
+</div>
+
+
+<!-- FIELD 2 -->
+
+<div class="box">
+
+<label>2. Define Calculation Formula</label>
+
+<textarea id="formula">pow(a+b,2)/c</textarea>
+
+<div class="hint">
+Supported operators: +, -, *, /, parentheses and pow(base, exponent).
+</div>
+
+</div>
+
+
+<!-- FIELD 3 -->
+
+<div class="box">
+
+<label>3. Enter Numerical Values</label>
+
+<textarea id="inputs">10, 5, 2</textarea>
+
+<div class="hint">
+Enter numbers separated by commas, in exactly the same order as the variables above.
+Example: 10, 5, 2
+</div>
+
+</div>
+
+
+<!-- RESULT -->
+
+<div class="box result-box">
+
+<label>Calculation Result</label>
+
+<div id="result">112.5</div>
+
+<div id="error"></div>
+
+<br>
+
+<button onclick="calculate()">Calculate</button>
+
+</div>
+
+</div>
+
+
+<script>
+
+// =====================================
+// PARSE VARIABLE DEFINITIONS
+// =====================================
+
+function parseDefinitions(input) {
+
+    const names = input.split(",")
+        .map(x => x.trim())
+        .filter(x => x.length > 0);
+
+    const unique = new Set();
+
+    for (const name of names) {
+
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) {
+            throw new Error("Invalid variable name: " + name);
+        }
+
+        if (unique.has(name)) {
+            throw new Error("Duplicate variable: " + name);
+        }
+
+        if (name === "pow") {
+            throw new Error("'pow' is reserved for the power function.");
+        }
+
+        unique.add(name);
+    }
+
+    return names;
+}
+
+
+// =====================================
+// PARSE NUMERICAL INPUTS BY POSITION
+// =====================================
+
+function parseInputs(input, definitions) {
+
+    const values = input.split(",")
+        .map(x => x.trim());
+
+    if (values.length !== definitions.length) {
+        throw new Error(
+            "Expected " + definitions.length +
+            " numbers, but received " + values.length + "."
+        );
+    }
+
+    const vars = {};
+
+    for (let i = 0; i < definitions.length; i++) {
+
+        const value = values[i];
+
+        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) {
+            throw new Error(
+                "Invalid number for variable '" +
+                definitions[i] + "': " + value
+            );
+        }
+
+        const number = Number(value);
+
+        if (!Number.isFinite(number)) {
+            throw new Error(
+                "Invalid numerical value for: " + definitions[i]
+            );
+        }
+
+        vars[definitions[i]] = number;
+    }
+
+    return vars;
+}
+
+
+// =====================================
+// MATHEMATICAL EXPRESSION PARSER
+// =====================================
+
+function evaluate(expression, vars) {
+
+    const tokens = [];
+
+    const regex = /\s*(?:(\d+(?:\.\d*)?|\.\d+)(?:([eE][+-]?\d+))?|([a-zA-Z_][a-zA-Z0-9_]*)|(.))/gy;
+
+    let pos = 0;
+
+    while (pos < expression.length) {
+
+        regex.lastIndex = pos;
+
+        const m = regex.exec(expression);
+
+        if (!m) throw new Error("Invalid expression.");
+
+        pos = regex.lastIndex;
+
+        if (m[1] !== undefined) {
+
+            tokens.push({
+                type: "number",
+                value: Number(m[1] + (m[2] || ""))
+            });
+
+        } else if (m[3] !== undefined) {
+
+            tokens.push({
+                type: "name",
+                value: m[3]
+            });
+
+        } else {
+
+            if ("+-*/(),".includes(m[4])) {
+                tokens.push({
+                    type: "symbol",
+                    value: m[4]
+                });
+            } else {
+                throw new Error("Invalid character: " + m[4]);
+            }
+        }
+    }
+
+    let index = 0;
+
+    function peek() {
+        return tokens[index];
+    }
+
+    function consume(value) {
+
+        if (!peek() || peek().value !== value) {
+            throw new Error("Expected '" + value + "'");
+        }
+
+        index++;
+    }
+
+    function parseExpression() {
+
+        let result = parseTerm();
+
+        while (peek() && ["+", "-"].includes(peek().value)) {
+
+            const op = tokens[index++].value;
+            const right = parseTerm();
+
+            result = op === "+" ?
+                result + right :
+                result - right;
+        }
+
+        return result;
+    }
+
+    function parseTerm() {
+
+        let result = parseUnary();
+
+        while (peek() && ["*", "/"].includes(peek().value)) {
+
+            const op = tokens[index++].value;
+            const right = parseUnary();
+
+            if (op === "/") {
+                if (right === 0) throw new Error("Division by zero.");
+                result /= right;
+            } else {
+                result *= right;
+            }
+        }
+
+        return result;
+    }
+
+    function parseUnary() {
+
+        if (peek() && peek().value === "+") {
+            index++;
+            return parseUnary();
+        }
+
+        if (peek() && peek().value === "-") {
+            index++;
+            return -parseUnary();
+        }
+
+        return parsePrimary();
+    }
+
+    function parsePrimary() {
+
+        const token = peek();
+
+        if (!token) throw new Error("Unexpected end of formula.");
+
+        if (token.type === "number") {
+            index++;
+            return token.value;
+        }
+
+        if (token.value === "(") {
+
+            index++;
+
+            const result = parseExpression();
+
+            consume(")");
+
+            return result;
+        }
+
+        if (token.type === "name") {
+
+            index++;
+
+            const name = token.value;
+
+            if (name === "pow") {
+
+                consume("(");
+
+                const base = parseExpression();
+
+                consume(",");
+
+                const exponent = parseExpression();
+
+                consume(")");
+
+                return Math.pow(base, exponent);
+            }
+
+            if (!Object.prototype.hasOwnProperty.call(vars, name)) {
+                throw new Error("Unknown variable: " + name);
+            }
+
+            return vars[name];
+        }
+
+        throw new Error("Unexpected token: " + token.value);
+    }
+
+    const result = parseExpression();
+
+    if (index < tokens.length) {
+        throw new Error("Unexpected token: " + tokens[index].value);
+    }
+
+    if (!Number.isFinite(result)) {
+        throw new Error("Result is not a finite number.");
+    }
+
+    return result;
+}
+
+
+// =====================================
+// MAIN CALCULATION
+// =====================================
+
+function calculate() {
+
+    const resultElement = document.getElementById("result");
+    const errorElement = document.getElementById("error");
+
+    try {
+
+        // Field 1: variable names
+        const definitions = parseDefinitions(
+            document.getElementById("definitions").value
+        );
+
+        // Field 3: numerical values in matching order
+        const vars = parseInputs(
+            document.getElementById("inputs").value,
+            definitions
+        );
+
+        // Field 2: formula
+        const formula = document.getElementById("formula").value;
+
+        if (!formula.trim()) {
+            throw new Error("Please enter a formula.");
+        }
+
+        const result = evaluate(formula, vars);
+
+        resultElement.textContent =
+            Number(result.toPrecision(12)).toString();
+
+        errorElement.textContent = "";
+
+    } catch (e) {
+
+        resultElement.textContent = "Error";
+        errorElement.textContent = e.message;
+
+    }
+}
+
+
+// =====================================
+// AUTOMATIC RECALCULATION
+// =====================================
+
+document.querySelectorAll("textarea").forEach(element => {
+    element.addEventListener("input", calculate);
+});
+
+calculate();
+
+</script>
+
+</body>
+</html>
